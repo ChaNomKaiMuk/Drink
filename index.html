@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>สูตรเครื่องดื่ม</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Kanit', sans-serif;
+            background-color: #1a1a2e; /* Dark blue-purple background */
+        }
+        .screen {
+            display: none;
+            animation: fadeIn 0.5s ease-in-out;
+        }
+        .screen.active {
+            display: block;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .btn-choice {
+            background-color: rgba(255, 255, 255, 0.1);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            transition: all 0.3s ease;
+        }
+        .btn-choice:hover {
+            background-color: rgba(255, 255, 255, 0.2);
+            transform: translateY(-2px);
+        }
+        .recipe-card {
+            background: linear-gradient(145deg, #2c2c54, #1a1a2e);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        .loader {
+            border: 4px solid rgba(255, 255, 255, 0.2);
+            border-left-color: #e94560;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="text-white">
+
+    <div id="app-container" class="p-4 max-w-md mx-auto min-h-screen flex flex-col justify-center">
+
+        <!-- Loading Screen -->
+        <div id="loading-screen" class="screen active text-center">
+            <div class="loader mx-auto mb-4"></div>
+            <p class="text-lg text-gray-300">กำลังโหลดข้อมูลสูตรเครื่องดื่ม...</p>
+        </div>
+
+        <!-- Category Selection Screen -->
+        <div id="category-screen" class="screen">
+            <h1 class="text-3xl font-bold mb-6 text-center text-rose-300">เลือกหมวดหมู่</h1>
+            <div id="category-list" class="space-y-3"></div>
+        </div>
+
+        <!-- Menu Selection Screen -->
+        <div id="menu-screen" class="screen">
+            <h1 id="menu-title" class="text-3xl font-bold mb-6 text-center text-sky-300">เลือกเมนู</h1>
+            <div id="menu-list" class="space-y-3"></div>
+            <button onclick="showScreen('category-screen')" class="mt-8 w-full py-3 rounded-lg text-lg btn-choice">
+                ย้อนกลับ
+            </button>
+        </div>
+
+        <!-- Sweetness Selection Screen -->
+        <div id="sweetness-screen" class="screen">
+            <h1 id="sweetness-title" class="text-3xl font-bold mb-6 text-center text-teal-300">เลือกระดับความหวาน</h1>
+            <div id="sweetness-list" class="space-y-3"></div>
+            <button onclick="showScreen('menu-screen')" class="mt-8 w-full py-3 rounded-lg text-lg btn-choice">
+                ย้อนกลับ
+            </button>
+        </div>
+
+        <!-- Recipe Display Screen -->
+        <div id="recipe-screen" class="screen">
+            <div id="recipe-card" class="recipe-card rounded-2xl p-6 shadow-2xl">
+                <!-- Recipe content will be injected here -->
+            </div>
+            <div class="mt-6 grid grid-cols-2 gap-4">
+                <button onclick="showScreen('sweetness-screen')" class="w-full py-3 rounded-lg text-lg btn-choice">ย้อนกลับ</button>
+                <button onclick="goHome()" class="w-full py-3 rounded-lg text-lg btn-choice bg-rose-500/50">หน้าแรก</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- CONFIGURATION ---
+        const SHEET_ID = '1tQNf9sBYEcO-SelfhJ_HtMwj8Z4oK7DtsdIkp8oFCLE';
+        const SHEET_NAME = 'Menu';
+        const CSV_URL = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:csv&sheet=${encodeURIComponent(SHEET_NAME)}`;
+
+        // --- STATE MANAGEMENT ---
+        let allData = [];
+        let currentState = {
+            category: null,
+            menu: null,
+            sweetness: null,
+        };
+
+        // --- DOM ELEMENTS ---
+        const screens = {
+            loading: document.getElementById('loading-screen'),
+            category: document.getElementById('category-screen'),
+            menu: document.getElementById('menu-screen'),
+            sweetness: document.getElementById('sweetness-screen'),
+            recipe: document.getElementById('recipe-screen'),
+        };
+
+        // --- INITIALIZATION ---
+        document.addEventListener('DOMContentLoaded', fetchData);
+
+        /**
+         * Fetches and parses data from the Google Sheet.
+         */
+        async function fetchData() {
+            try {
+                const response = await fetch(CSV_URL);
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                const csvText = await response.text();
+                allData = parseCSV(csvText);
+                // Remove header row
+                allData.shift(); 
+                renderCategories();
+                showScreen('category-screen');
+            } catch (error) {
+                console.error("Error fetching data:", error);
+                screens.loading.innerHTML = `<p class="text-red-400 text-center">เกิดข้อผิดพลาดในการโหลดข้อมูล<br>กรุณาลองใหม่อีกครั้ง</p>`;
+            }
+        }
+
+        /**
+         * Parses CSV text into an array of objects.
+         * @param {string} text - The CSV string.
+         * @returns {Array<Object>} Parsed data.
+         */
+        function parseCSV(text) {
+            // This regex handles quoted fields with commas
+            const rows = text.split(/\r?\n/);
+            return rows.map(row => {
+                const results = [];
+                let current = '';
+                let inQuote = false;
+                for (let i = 0; i < row.length; i++) {
+                    const char = row[i];
+                    if (char === '"') {
+                        inQuote = !inQuote;
+                    } else if (char === ',' && !inQuote) {
+                        results.push(current.trim());
+                        current = '';
+                    } else {
+                        current += char;
+                    }
+                }
+                results.push(current.trim());
+                return {
+                    category: results[0] || '',
+                    menu: results[1] || '',
+                    sweetness: results[2] || '',
+                    imageUrl: results[3] || '',
+                    // Dynamically add ingredients and amounts
+                    ...Object.fromEntries(
+                        Array.from({ length: (results.length - 4) / 2 }, (_, i) => [
+                            [`ingredient${i + 1}`, results[4 + i * 2]],
+                            [`amount${i + 1}`, results[5 + i * 2]]
+                        ]).flat()
+                    )
+                };
+            });
+        }
+        
+        /**
+         * Controls which screen is visible.
+         * @param {string} screenName - The key of the screen to show.
+         */
+        function showScreen(screenName) {
+            Object.values(screens).forEach(screen => screen.classList.remove('active'));
+            if (screens[screenName]) {
+                screens[screenName].classList.add('active');
+            }
+        }
+
+        /**
+         * Renders the category selection buttons.
+         */
+        function renderCategories() {
+            const categoryList = document.getElementById('category-list');
+            const uniqueCategories = [...new Set(allData.map(item => item.category).filter(Boolean))];
+            
+            categoryList.innerHTML = uniqueCategories.map(category => `
+                <button onclick="selectCategory('${category}')" class="w-full text-left p-4 rounded-lg text-lg btn-choice">
+                    ${category}
+                </button>
+            `).join('');
+        }
+
+        /**
+         * Renders menu selection buttons for a given category.
+         * @param {string} category - The selected category.
+         */
+        function renderMenus(category) {
+            const menuList = document.getElementById('menu-list');
+            const menuTitle = document.getElementById('menu-title');
+            
+            const menusInCategory = allData.filter(item => item.category === category);
+            const uniqueMenus = [...new Set(menusInCategory.map(item => item.menu).filter(Boolean))];
+            
+            menuTitle.textContent = `หมวดหมู่: ${category}`;
+            menuList.innerHTML = uniqueMenus.map(menu => `
+                <button onclick="selectMenu('${menu}')" class="w-full text-left p-4 rounded-lg text-lg btn-choice">
+                    ${menu}
+                </button>
+            `).join('');
+        }
+
+        /**
+         * Renders sweetness level buttons for a given menu.
+         * @param {string} menu - The selected menu.
+         */
+        function renderSweetnessLevels(menu) {
+            const sweetnessList = document.getElementById('sweetness-list');
+            const sweetnessTitle = document.getElementById('sweetness-title');
+
+            const sweetnessLevels = allData.filter(item => item.menu === menu && item.category === currentState.category);
+            const uniqueSweetness = [...new Set(sweetnessLevels.map(item => item.sweetness).filter(Boolean))];
+
+            sweetnessTitle.textContent = `เมนู: ${menu}`;
+            sweetnessList.innerHTML = uniqueSweetness.map(sweetness => `
+                <button onclick="selectSweetness('${sweetness}')" class="w-full text-left p-4 rounded-lg text-lg btn-choice">
+                    ${sweetness}
+                </button>
+            `).join('');
+        }
+
+        /**
+         * Renders the final recipe card.
+         * @param {Object} recipe - The recipe data object.
+         */
+        function renderRecipeCard(recipe) {
+            const recipeCard = document.getElementById('recipe-card');
+            
+            let ingredientsHtml = '';
+            for (let i = 1; i <= 10; i++) { // Assuming max 10 ingredients
+                const ingredient = recipe[`ingredient${i}`];
+                const amount = recipe[`amount${i}`];
+                if (ingredient && ingredient.trim() !== '') {
+                    ingredientsHtml += `
+                        <li class="flex justify-between items-center py-2 border-b border-white/10">
+                            <span class="text-gray-300">${ingredient}</span>
+                            <span class="font-semibold text-rose-300">${amount || ''}</span>
+                        </li>
+                    `;
+                }
+            }
+
+            recipeCard.innerHTML = `
+                <img src="${recipe.imageUrl}" 
+                     alt="${recipe.menu}" 
+                     class="w-full h-48 object-cover rounded-xl mb-4 shadow-lg border-2 border-white/10"
+                     onerror="this.onerror=null;this.src='https://placehold.co/600x400/1a1a2e/e94560?text=ไม่มีรูปภาพ';">
+                <h2 class="text-3xl font-bold text-center text-sky-300">${recipe.menu}</h2>
+                <p class="text-center text-gray-400 mb-6">${recipe.sweetness}</p>
+                <h3 class="text-xl font-semibold mb-3 text-teal-300">ส่วนผสม</h3>
+                <ul class="space-y-1">
+                    ${ingredientsHtml}
+                </ul>
+            `;
+        }
+        
+        // --- SELECTION HANDLERS ---
+        function selectCategory(category) {
+            currentState.category = category;
+            renderMenus(category);
+            showScreen('menu-screen');
+        }
+
+        function selectMenu(menu) {
+            currentState.menu = menu;
+            renderSweetnessLevels(menu);
+            showScreen('sweetness-screen');
+        }
+
+        function selectSweetness(sweetness) {
+            currentState.sweetness = sweetness;
+            const recipe = allData.find(item => 
+                item.category === currentState.category &&
+                item.menu === currentState.menu &&
+                item.sweetness === currentState.sweetness
+            );
+            if (recipe) {
+                renderRecipeCard(recipe);
+                showScreen('recipe-screen');
+            } else {
+                console.error("Recipe not found!");
+                alert("ไม่พบสูตรที่ต้องการ");
+                goHome();
+            }
+        }
+
+        function goHome() {
+            currentState = { category: null, menu: null, sweetness: null };
+            showScreen('category-screen');
+        }
+
+    </script>
+</body>
+</html>
